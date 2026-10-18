@@ -850,7 +850,32 @@ func (c *RustClient) InviteUser(t ct.TestLike, roomID, userID string) error {
 	defer c.FFISpan.Exit()
 	t.Helper()
 	r, _ := c.findRoom(t, roomID)
-	return r.InviteUserById(userID)
+	if err := r.InviteUserById(userID); err != nil {
+		return err
+	}
+	// STOPGAP for rust-sdk#3622: the crypto layer only learns about the invitee
+	// from a processed /sync, not from the /invite call itself. With /sync held
+	// (TestDelayedInviteResponse) a message sent now is encrypted without the
+	// invitee's device and the room key is never shared. Unlike the JS client,
+	// which updates crypto membership directly, there is no FFI call to do that,
+	// so wait for the held /sync to be processed. This means the Rust variant no
+	// longer covers the send-before-sync race. Remove once the SDK exposes a
+	// forced member refresh that also updates recipient tracking.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		member, err := r.Member(userID)
+		if err == nil {
+			_, isInvite := member.Membership.(matrix_sdk_ffi.MembershipStateInvite)
+			_, isJoin := member.Membership.(matrix_sdk_ffi.MembershipStateJoin)
+			if isInvite || isJoin {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("invited %s to %s but the SDK never saw them as a member (last err: %v)", userID, roomID, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func (c *RustClient) Backpaginate(t ct.TestLike, roomID string, count int) error {

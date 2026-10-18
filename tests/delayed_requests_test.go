@@ -92,9 +92,10 @@ func TestDelayedInviteResponse(t *testing.T) {
 					time.Sleep(250 * time.Millisecond)
 				}
 
-				// Both langs run the real race: Alice sends while the invite /sync is still
-				// tarpitted. rust-sdk#3622 no longer reproduces; js needs the fix for
-				// matrix-js-sdk#4291 (refresh crypto membership after a successful /invite).
+				// js runs the real race: Alice sends while the invite /sync is still
+				// tarpitted, because it notifies the crypto layer of the invite directly (matrix-js-sdk#4291).
+				// rust has no such FFI call (rust-sdk#3622), so its InviteUser waits for the held
+				// /sync instead and the rust variant does not cover the send-before-sync race.
 				must.Equal(t, ev.FailedToDecrypt, false, "failed to decrypt event")
 				must.Equal(t, ev.Text, "hello world!", "failed to decrypt plaintext")
 			})
