@@ -98,9 +98,14 @@ func TestUnprocessedToDeviceMessagesArentLostOnRestart(t *testing.T) {
 		tc.WithAliceSyncing(t, func(alice api.TestClient) {
 			// we will close this in the test, no defer
 			bobStopSyncing := bob.MustStartSyncing(t)
-			// check the room works
+			// check the room works. Register Bob's listener (and room
+			// subscription) before sending: a message sent into a newly
+			// subscribed room can arrive in the subscription's initial timeline
+			// rather than as a live timeline diff, which the listener attached
+			// afterwards would miss.
+			waiter := bob.WaitUntilEventInRoom(t, roomID, api.CheckEventHasBody("Hello World!"))
 			alice.MustSendMessage(t, roomID, "Hello World!")
-			bob.WaitUntilEventInRoom(t, roomID, api.CheckEventHasBody("Hello World!")).Waitf(t, 5*time.Second, "bob did not see event with body 'Hello World!'")
+			waiter.Waitf(t, 5*time.Second, "bob did not see event with body 'Hello World!'")
 			// stop bob's client, but grab the access token first so we can re-use it
 			bobOpts := bob.Opts()
 			bobStopSyncing()
